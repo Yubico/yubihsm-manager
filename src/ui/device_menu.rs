@@ -15,7 +15,7 @@
  */
 
 use std::fs;
-use yubihsmrs::object::{ObjectAlgorithm, ObjectDescriptor, ObjectHandle, ObjectType};
+use yubihsmrs::object::{ObjectAlgorithm, ObjectCapability, ObjectDescriptor, ObjectHandle, ObjectType};
 use yubihsmrs::Session;
 use crate::traits::operation_traits::YubihsmOperations;
 use crate::traits::ui_traits::YubihsmUi;
@@ -26,6 +26,8 @@ use crate::common::algorithms::MgmAlgorithm;
 use crate::hsm_operations::device::{DeviceCommand, DeviceOperations};
 use crate::hsm_operations::sym::SymmetricOperations;
 use crate::hsm_operations::wrap::{WrapKeyType, WrapOperations, WrapOpSpec, WrapType};
+use crate::common::types::SelectionItem;
+use crate::ui::wrap_menu::WrapMenu;
 use crate::ui::helper_io::{get_path, write_bytes_to_file};
 use crate::script::script_recorder::SessionRecorder;
 use crate::script::script_types;
@@ -37,7 +39,7 @@ pub struct DeviceMenu<T: YubihsmUi> {
     ui: T,
 }
 
-impl<T: YubihsmUi> DeviceMenu<T> {
+impl<T: YubihsmUi + Clone> DeviceMenu<T> {
 
     pub fn new(interface: T) -> Self {
         DeviceMenu { ui: interface  }
@@ -149,10 +151,10 @@ impl<T: YubihsmUi> DeviceMenu<T> {
     }
 
     fn restore(&self, session: &Session, recorder: &Option<SessionRecorder>, authkey: &ObjectDescriptor) -> Result<(), MgmError> {
-        let wrapkeys = WrapOperations::get_unwrapping_keys(session, authkey)?;
-        let wrapkey = self.ui.select_one_object(
-            &wrapkeys,
-            Some("Select the unwrapping key to use for importing objects:"))?;
+        let wrapkey = match self.select_restore_wrapkey(session, recorder, authkey)? {
+            Some(k) => k,
+            None => return Ok(()),
+        };
         let wrapkey_type = WrapOperations::get_wrapkey_type(wrapkey.object_type(), wrapkey.algorithm())?;
 
         let dir = self.ui.get_path_input(
@@ -224,6 +226,57 @@ impl<T: YubihsmUi> DeviceMenu<T> {
             })?;
         }
         Ok(())
+    }
+
+    /// Lets the user pick an existing unwrapping key, or import one (full key or from shares).
+    /// Returns None if the user aborted an import.
+    fn select_restore_wrapkey(&self, session: &Session, recorder: &Option<SessionRecorder>, authkey: &ObjectDescriptor) -> Result<Option<ObjectDescriptor>, MgmError> {
+        #[derive(Clone, PartialEq, Eq)]
+        enum RestoreKeyType { Existing(usize), Import, ImportShares }
+
+        let unwrap_keys = match WrapOperations::get_unwrapping_keys(session, authkey) {
+            Ok(keys) => keys,
+            Err(MgmError::Error(_)) => {
+                self.ui.display_info_message("No existing wrap keys with import-wrapped capability were found. You can import one");
+                Vec::new()
+            }
+            Err(e) => return Err(e),
+        };
+
+        let mut items: Vec<SelectionItem<RestoreKeyType>> = unwrap_keys.iter().enumerate().map(|(i, k)| SelectionItem {
+            value: RestoreKeyType::Existing(i),
+            label: format!("{:?} 0x{:04x} {} {}", k.object_type(), k.object_id(), k.algorithm(), k.label()),
+            description: String::new(),
+        }).collect();
+
+        if authkey.capabilities().contains(&ObjectCapability::PutWrapKey) {
+            items.push(SelectionItem { value: RestoreKeyType::Import, label: "Import wrap key".to_string(), description: String::new() });
+            items.push(SelectionItem { value: RestoreKeyType::ImportShares, label: "Import wrap key from shares".to_string(), description: String::new() });
+        }
+        if items.is_empty() {
+            return Err(MgmError::Error("No existing unwrapping keys are available, and the current user lacks the capability to import a new one".to_string()));
+        }
+        let restore_key = self.ui.select_one_item(&items, None, Some("Select the unwrapping key to use for importing objects:"))?;
+        let restore_key = match restore_key {
+            RestoreKeyType::Existing(i) => return Ok(Some(unwrap_keys[i].clone())),
+            RestoreKeyType::Import => {
+                let wrap_menu = WrapMenu::new(self.ui.clone());
+                wrap_menu.import_full_key(session, recorder, authkey, false, false)?
+            },
+            RestoreKeyType::ImportShares => {
+                let wrap_menu = WrapMenu::new(self.ui.clone());
+                wrap_menu.import_from_shares(session, recorder)?
+            },
+        };
+
+        let Some(spec) = restore_key else { return Ok(None) };
+        let imported_wrapkey = session.get_object_info(spec.id, spec.object_type)?;
+        if !imported_wrapkey.capabilities().contains(&ObjectCapability::ImportWrapped) {
+            return Err(MgmError::Error(format!(
+                "Imported wrap key 0x{:04x} does not have {:?} capability and cannot be used for restore operation",
+                spec.id, ObjectCapability::ImportWrapped)));
+        }
+        Ok(Some(imported_wrapkey))
     }
 
     pub fn reset(&self, session: &Session) -> Result<(), MgmError> {
