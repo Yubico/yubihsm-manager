@@ -281,7 +281,7 @@ impl<T: YubihsmUi + Clone> WrapMenu<T> {
     }
 
     pub fn import_wrapped_from_file(&self, session: &Session, recorder: &Option<SessionRecorder>, authkey: &ObjectDescriptor, filepath: &str) -> Result<(), MgmError> {
-        let wrapped = fs::read(&filepath)?;
+        let wrapped = WrapOperations::decode_wrapped_file_contents(&fs::read(&filepath)?);
 
         let wrapkeys = WrapOperations::get_unwrapping_keys(session, authkey)?;
         let wrapkey = self.ui.select_one_object(

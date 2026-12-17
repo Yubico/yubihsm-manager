@@ -372,7 +372,7 @@ impl ScriptRunner {
                 } else {
                     wrapped_filepath.clone()
                 };
-                let wrapped = fs::read(&wrapped)?;
+                let wrapped = WrapOperations::decode_wrapped_file_contents(&fs::read(&wrapped)?);
                 let new_spec: Option<NewObjectSpec> = if new_key_spec.is_some() {
                     Some(new_key_spec.as_ref().unwrap().into())
                 } else {
@@ -410,7 +410,7 @@ impl ScriptRunner {
                 }
 
                 for f in files {
-                    let wrapped = fs::read(&f)?;
+                    let wrapped = WrapOperations::decode_wrapped_file_contents(&fs::read(&f)?);
 
                     let res = WrapOperations::import_wrapped(session, wrap_spec, &wrapped, None);
                     match res {
