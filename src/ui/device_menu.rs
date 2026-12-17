@@ -236,10 +236,11 @@ impl<T: YubihsmUi + Clone> DeviceMenu<T> {
 
         let unwrap_keys = match WrapOperations::get_unwrapping_keys(session, authkey) {
             Ok(keys) => keys,
-            Err(_) => {
+            Err(MgmError::Error(_)) => {
                 self.ui.display_info_message("No existing wrap keys with import-wrapped capability were found. You can import one");
                 Vec::new()
             }
+            Err(e) => return Err(e),
         };
 
         let mut items: Vec<SelectionItem<RestoreKeyType>> = unwrap_keys.iter().enumerate().map(|(i, k)| SelectionItem {
@@ -255,7 +256,7 @@ impl<T: YubihsmUi + Clone> DeviceMenu<T> {
             RestoreKeyType::Existing(i) => return Ok(Some(unwrap_keys[i].clone())),
             RestoreKeyType::Import => {
                 let wrap_menu = WrapMenu::new(self.ui.clone());
-                wrap_menu.import_full_key(session, recorder, authkey, false)?
+                wrap_menu.import_full_key(session, recorder, authkey, false, false)?
             },
             RestoreKeyType::ImportShares => {
                 let wrap_menu = WrapMenu::new(self.ui.clone());

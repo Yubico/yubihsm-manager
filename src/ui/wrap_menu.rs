@@ -80,12 +80,12 @@ impl<T: YubihsmUi + Clone> WrapMenu<T> {
         if self.ui.get_confirmation("Re-create from shares?")? {
             self.import_from_shares(session, recorder).map(|_| ())
         } else {
-            self.import_full_key(session, recorder, authkey, true).map(|_| ())
+            self.import_full_key(session, recorder, authkey, true, true).map(|_| ())
         }
     }
 
     /// Imports a wrap key. Returns the imported key spec, or None if the user declined.
-    pub fn import_full_key(&self, session: &Session, recorder: &Option<SessionRecorder>,  authkey: &ObjectDescriptor, offer_split: bool) -> Result<Option<NewObjectSpec>, MgmError> {
+    pub fn import_full_key(&self, session: &Session, recorder: &Option<SessionRecorder>,  authkey: &ObjectDescriptor, offer_split: bool, allow_public_key: bool) -> Result<Option<NewObjectSpec>, MgmError> {
         let mut new_key = NewObjectSpec::default();
 
 
@@ -117,6 +117,9 @@ impl<T: YubihsmUi + Clone> WrapMenu<T> {
             new_key.algorithm = _algo;
             match _type {
                 ObjectType::AsymmetricKey => new_key.object_type = ObjectType::WrapKey,
+                ObjectType::PublicKey if !allow_public_key => {
+                    return Err(MgmError::InvalidInput("Public RSA keys cannot be used for this operation. Provide a private key".to_string()));
+                },
                 ObjectType::PublicKey => new_key.object_type = ObjectType::PublicWrapKey,
                 _ => unreachable!()
             }
