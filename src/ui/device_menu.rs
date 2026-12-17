@@ -248,9 +248,14 @@ impl<T: YubihsmUi + Clone> DeviceMenu<T> {
             label: format!("{:?} 0x{:04x} {} {}", k.object_type(), k.object_id(), k.algorithm(), k.label()),
             description: String::new(),
         }).collect();
-        items.push(SelectionItem { value: RestoreKeyType::Import, label: "Import wrap key".to_string(), description: String::new() });
-        items.push(SelectionItem { value: RestoreKeyType::ImportShares, label: "Import wrap key from shares".to_string(), description: String::new() });
 
+        if authkey.capabilities().contains(&ObjectCapability::PutWrapKey) {
+            items.push(SelectionItem { value: RestoreKeyType::Import, label: "Import wrap key".to_string(), description: String::new() });
+            items.push(SelectionItem { value: RestoreKeyType::ImportShares, label: "Import wrap key from shares".to_string(), description: String::new() });
+        }
+        if items.is_empty() {
+            return Err(MgmError::Error("No existing unwrapping keys are available, and the current user lacks the capability to import a new one".to_string()));
+        }
         let restore_key = self.ui.select_one_item(&items, None, Some("Select the unwrapping key to use for importing objects:"))?;
         let restore_key = match restore_key {
             RestoreKeyType::Existing(i) => return Ok(Some(unwrap_keys[i].clone())),
