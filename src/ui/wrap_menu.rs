@@ -78,13 +78,14 @@ impl<T: YubihsmUi + Clone> WrapMenu<T> {
 
     pub fn import(&self, session: &Session, recorder: &Option<SessionRecorder>,  authkey: &ObjectDescriptor) -> Result<(), MgmError> {
         if self.ui.get_confirmation("Re-create from shares?")? {
-            self.import_from_shares(session, recorder)
+            self.import_from_shares(session, recorder).map(|_| ())
         } else {
-            self.import_full_key(session, recorder, authkey)
+            self.import_full_key(session, recorder, authkey, true).map(|_| ())
         }
     }
 
-    fn import_full_key(&self, session: &Session, recorder: &Option<SessionRecorder>,  authkey: &ObjectDescriptor) -> Result<(), MgmError> {
+    /// Imports a wrap key. Returns the imported key spec, or None if the user declined.
+    pub fn import_full_key(&self, session: &Session, recorder: &Option<SessionRecorder>,  authkey: &ObjectDescriptor, offer_split: bool) -> Result<Option<NewObjectSpec>, MgmError> {
         let mut new_key = NewObjectSpec::default();
 
 
@@ -138,7 +139,7 @@ impl<T: YubihsmUi + Clone> WrapMenu<T> {
             "Import wrap key with:",
             &get_new_spec_table(&new_key))? {
             self.ui.display_info_message("Object is not imported");
-            return Ok(());
+            return Ok(None);
         }
 
         let progress = self.ui.start_progress(Some("Importing key..."));
@@ -148,7 +149,7 @@ impl<T: YubihsmUi + Clone> WrapMenu<T> {
 
         let mut n_shares = 0;
         let mut n_threshold = 0;
-        if key_type == WrapKeyType::Aes {
+        if offer_split && key_type == WrapKeyType::Aes {
             self.ui.display_info_message("Split wrap key? Note that the wrap key is already imported into the YubiHSM2. Key split is done outside the device");
             if self.ui.get_confirmation("Split wrap key?")? {
                 n_shares = self.ui.get_sss_n_shares("Enter the number of shares to create:")?;
@@ -159,17 +160,18 @@ impl<T: YubihsmUi + Clone> WrapMenu<T> {
         }
         self.record_import_wrapkey(recorder, &new_key, if AsymmetricOperations::is_rsa_key_algorithm(&new_key.algorithm) { Some(input) } else {None} , n_threshold, n_shares)?;
 
-        Ok(())
+        Ok(Some(new_key))
     }
 
-    pub fn import_from_shares(&self, session: &Session, recorder: &Option<SessionRecorder>) -> Result<(), MgmError> {
+    /// Imports a wrap key from shares. Returns the imported key spec, or None if the user declined.
+    pub fn import_from_shares(&self, session: &Session, recorder: &Option<SessionRecorder>) -> Result<Option<NewObjectSpec>, MgmError> {
         let shares = self.recover_wrapkey_shares()?;
         let mut new_key = WrapOperations::get_wrapkey_from_shares(shares)?;
         new_key.label = self.ui.get_object_label("")?;
 
         if !self.ui.get_note_confirmation("Import wrap key with:", &get_new_spec_table(&new_key))? {
             self.ui.display_info_message("Key is not imported");
-            return Ok(());
+            return Ok(None);
         }
 
         let progress = self.ui.start_progress(Some("Importing key..."));
@@ -179,7 +181,7 @@ impl<T: YubihsmUi + Clone> WrapMenu<T> {
 
         self.record_import_wrapkey(recorder, &new_key, None, 0, 0)?;
 
-        Ok(())
+        Ok(Some(new_key))
     }
 
     fn export_wrapped(&self, session: &Session, recorder: &Option<SessionRecorder>, authkey: &ObjectDescriptor) -> Result<(), MgmError> {
