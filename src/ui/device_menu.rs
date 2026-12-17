@@ -199,7 +199,7 @@ impl<T: YubihsmUi> DeviceMenu<T> {
         for f in files {
             self.ui.display_info_message(format!("reading {}", &f.display()).as_str());
 
-            let wrap = fs::read(&f)?;
+            let wrap = WrapOperations::decode_wrapped_file_contents(&fs::read(&f)?);
 
             let res = WrapOperations::import_wrapped(session, &wrap_op, &wrap, None);
             match res {

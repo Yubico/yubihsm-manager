@@ -18,7 +18,7 @@ use std::fmt;
 use std::fmt::Display;
 use strum_macros::EnumIter;
 use serde::{Deserialize, Serialize};
-use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine};
+use base64::{engine::general_purpose::{STANDARD, STANDARD_NO_PAD}, Engine};
 use gf256::shamir::shamir;
 use yubihsmrs::object::{ObjectAlgorithm, ObjectCapability, ObjectDescriptor, ObjectDomain, ObjectHandle, ObjectType};
 use yubihsmrs::Session;
@@ -581,6 +581,23 @@ impl WrapOperations {
         gf256_share
     }
 
+    /// Convert the contents of a wrapped-object file into the raw wrapped bytes.
+    /// Files written by yubihsm-setup (and the KSP export) contain base64 text,
+    /// while the Wrap menu export writes raw binary. If the content, ignoring
+    /// surrounding whitespace, is entirely valid base64 it is decoded; otherwise
+    /// it is returned unchanged.
+    pub fn decode_wrapped_file_contents(content: &[u8]) -> Vec<u8> {
+        let trimmed = content.trim_ascii();
+        if trimmed.is_empty()
+            || !trimmed.iter().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+        {
+            return content.to_vec();
+        }
+        STANDARD.decode(trimmed)
+            .or_else(|_| STANDARD_NO_PAD.decode(trimmed))
+            .unwrap_or_else(|_| content.to_vec())
+    }
+
     fn get_oaep_label(algorithm: &ObjectAlgorithm) -> Result<Vec<u8>, MgmError> {
         let oaep_label: &[u8] = &[];
         AsymmetricOperations::get_hashed_bytes(algorithm, oaep_label)
@@ -589,6 +606,32 @@ impl WrapOperations {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn test_decode_wrapped_file_contents() {
+        let raw: Vec<u8> = (0u8..128).map(|i| i.wrapping_mul(7).wrapping_add(200)).collect();
+        let encoded = STANDARD.encode(&raw);
+        assert_eq!(encoded.len(), 172);
+
+        // base64 text, with and without trailing newline, is decoded
+        assert_eq!(WrapOperations::decode_wrapped_file_contents(encoded.as_bytes()), raw);
+        assert_eq!(WrapOperations::decode_wrapped_file_contents(format!("{}\n", encoded).as_bytes()), raw);
+        // unpadded base64 is decoded
+        let unpadded = STANDARD_NO_PAD.encode(&raw[..127]);
+        assert_eq!(WrapOperations::decode_wrapped_file_contents(unpadded.as_bytes()), raw[..127].to_vec());
+        // raw binary is returned unchanged
+        assert_eq!(WrapOperations::decode_wrapped_file_contents(&raw), raw);
+        // empty input stays empty
+        assert!(WrapOperations::decode_wrapped_file_contents(&[]).is_empty());
+    }
+
+    #[test]
+    fn test_decode_wrapped_file_contents_yubihsm_setup_sample() {
+        let sample = "pZ2VBkgAAAAAAAAAAdKumUdwet4QyO5/XZj/klOdaFslzeD6ZpTQXA/dbxCZ5/0B+10VrR5lxzoZtubM4I+Aczeg49jdtqL14eVSjdUJzD5bH9Euzc8A29fSd6xRvNo99Bvylf7iedZ0RUMpIf8SuBf+JnXP3SHbgODdl0EEvm4=";
+        let decoded = WrapOperations::decode_wrapped_file_contents(sample.as_bytes());
+        assert_eq!(decoded.len(), 128);
+        assert_eq!(&decoded[..4], &[0xa5, 0x9d, 0x95, 0x06]);
+    }
+
     use super::*;
 
     // ── Helper: build a NewObjectSpec that looks like a wrap key ──
