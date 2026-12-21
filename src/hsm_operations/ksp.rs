@@ -14,7 +14,9 @@
  * limitations under the License.
  */
 
+use pem::Pem;
 use yubihsmrs::Session;
+use crate::hsm_operations::asym::AsymmetricOperations;
 use yubihsmrs::object::{ObjectAlgorithm, ObjectCapability, ObjectDescriptor, ObjectDomain, ObjectType};
 use crate::traits::operation_traits::YubihsmOperations;
 use crate::common::error::MgmError;
@@ -42,7 +44,7 @@ impl KspOperations {
         ObjectCapability::ImportWrapped,
         ObjectCapability::ExportWrapped];
 
-    const WRAPKEY_DELEGATED: [ObjectCapability;10] = [
+    const WRAPKEY_DELEGATED: [ObjectCapability;11] = [
         ObjectCapability::GenerateAsymmetricKey,
         ObjectCapability::SignPkcs,
         ObjectCapability::SignPss,
@@ -53,6 +55,7 @@ impl KspOperations {
         ObjectCapability::ExportWrapped,
         ObjectCapability::ExportableUnderWrap,
         ObjectCapability::GetLogEntries,
+        ObjectCapability::GetOption,
     ];
 
     const APP_AUTHKEY_CAPABILITIES: [ObjectCapability; 10] = [
@@ -110,6 +113,27 @@ impl KspOperations {
         let wrapkey_shares = WrapOperations::split_wrap_key(&new_key, threshold, shares)?;
 
         Ok((new_key.id, wrapkey_shares))
+    }
+
+    pub fn import_ksp_public_wrapkey(session: &Session, id: u16, domains: &[ObjectDomain], rsa_decrypt: bool, pem: Pem) -> Result<u16, MgmError> {
+        let (object_type, algorithm, key_bytes) = AsymmetricOperations::parse_asym_pem(pem)?;
+        if object_type != ObjectType::PublicKey || !AsymmetricOperations::is_rsa_key_algorithm(&algorithm) {
+            return Err(MgmError::InvalidInput("PEM file does not contain a public RSA key".to_string()));
+        }
+
+        let mut new_key = NewObjectSpec {
+            id,
+            object_type: ObjectType::PublicWrapKey,
+            label: "KSP Public Wrap Key".to_string(),
+            algorithm,
+            domains: domains.to_vec(),
+            capabilities: vec![ObjectCapability::ExportWrapped],
+            delegated_capabilities: Self::expand_capabilities(&Self::WRAPKEY_DELEGATED, rsa_decrypt),
+            data: vec![key_bytes],
+        };
+
+        new_key.id = WrapOperations.import(session, &new_key)?;
+        Ok(new_key.id)
     }
 
     pub fn import_app_authkey(
