@@ -309,8 +309,8 @@ impl YubihsmUi for Cmdline {
 
 
 
-    fn get_string_input(&self, prompt: &str, required: bool, default_value: Option<&str>, placeholder: Option<&str>) -> Result<String, MgmError> {
-        let mut input = cliclack::input(prompt).required(required);
+    fn get_string_input(&self, prompt: &str, input_required: bool, default_value: Option<&str>, placeholder: Option<&str>) -> Result<String, MgmError> {
+        let mut input = cliclack::input(prompt).required(input_required);
         if let Some(d) = default_value {
             input = input.default_input(d);
         }

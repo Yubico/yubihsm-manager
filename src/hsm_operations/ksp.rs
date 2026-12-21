@@ -25,6 +25,21 @@ use crate::common::types::NewObjectSpec;
 use crate::hsm_operations::wrap::{WrapKeyShares, WrapOperations};
 use crate::hsm_operations::auth::AuthenticationOperations;
 
+/// Credential of a KSP authentication key: either a password (derived key) or an EC P256 public key.
+pub enum AuthCredential {
+    Password(String),
+    PublicKey(Vec<u8>),
+}
+
+impl AuthCredential {
+    fn algorithm_and_data(self) -> (ObjectAlgorithm, Vec<u8>) {
+        match self {
+            AuthCredential::Password(pwd) => (ObjectAlgorithm::Aes128YubicoAuthentication, pwd.into_bytes()),
+            AuthCredential::PublicKey(key) => (ObjectAlgorithm::Ecp256YubicoAuthentication, key),
+        }
+    }
+}
+
 pub struct KspOperations;
 
 impl KspOperations {
@@ -141,17 +156,18 @@ impl KspOperations {
         id: u16,
         domains: &[ObjectDomain],
         rsa_decrypt: bool,
-        password: String) -> Result<ObjectDescriptor, MgmError> {
+        credential: AuthCredential) -> Result<ObjectDescriptor, MgmError> {
 
+        let (algorithm, data) = credential.algorithm_and_data();
         let mut new_key = NewObjectSpec {
             id,
             object_type: ObjectType::AuthenticationKey,
             label: "Application auth key".to_string(),
-            algorithm: ObjectAlgorithm::Aes128YubicoAuthentication,
+            algorithm,
             domains: domains.to_vec(),
             capabilities: Self::expand_capabilities( & Self::APP_AUTHKEY_CAPABILITIES, rsa_decrypt),
             delegated_capabilities: Self::expand_capabilities( & Self::APP_AUTHKEY_DELEGATED, rsa_decrypt),
-            data: vec![password.into_bytes()],
+            data: vec![data],
         };
 
         new_key.id = AuthenticationOperations.import(session, &new_key)?;
@@ -159,17 +175,18 @@ impl KspOperations {
         Ok(new_key.into())
     }
 
-    pub fn import_audit_authkey(session: &Session, id: u16, domains: &[ObjectDomain], password: String) -> Result<ObjectDescriptor, MgmError> {
+    pub fn import_audit_authkey(session: &Session, id: u16, domains: &[ObjectDomain], credential: AuthCredential) -> Result<ObjectDescriptor, MgmError> {
+        let (algorithm, data) = credential.algorithm_and_data();
 
         let mut new_key = NewObjectSpec {
             id,
             object_type: ObjectType::AuthenticationKey,
             label: "Audit auth key".to_string(),
-            algorithm: ObjectAlgorithm::Aes128YubicoAuthentication,
+            algorithm,
             domains: domains.to_vec(),
             capabilities: Self::AUDIT_AUTHKEY_CAPABILITIES.to_vec(),
             delegated_capabilities: vec![],
-            data: vec![password.into_bytes()],
+            data: vec![data],
         };
 
         new_key.id = AuthenticationOperations.import(session, &new_key)?;

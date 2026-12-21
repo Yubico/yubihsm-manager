@@ -57,7 +57,7 @@ pub trait YubihsmUi {
                                     prompt: Option<&str>) -> Result<Vec<T>, MgmError>;
 
 
-    fn get_string_input(&self, prompt: &str, required: bool, default_value: Option<&str>, placeholder: Option<&str>) -> Result<String, MgmError>;
+    fn get_string_input(&self, prompt: &str, input_required: bool, default_value: Option<&str>, placeholder: Option<&str>) -> Result<String, MgmError>;
     fn get_integer_input(&self, prompt: &str, required: bool, default: Option<usize>, placeholder: Option<&str>, min: usize, max: usize) -> Result<usize, MgmError>;
     fn get_path_input(&self, prompt: &str, required: bool, default: Option<&str>, placeholder: Option<&str>) -> Result<String, MgmError>;
 

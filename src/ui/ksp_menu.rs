@@ -21,7 +21,8 @@ use crate::traits::ui_traits::YubihsmUi;
 use crate::ui::helper_operations::{display_menu_headers, display_wrapkey_shares};
 use crate::common::error::MgmError;
 use crate::common::types::SelectionItem;
-use crate::hsm_operations::ksp::KspOperations;
+use crate::hsm_operations::ksp::{AuthCredential, KspOperations};
+use crate::hsm_operations::asym::AsymmetricOperations;
 use crate::hsm_operations::wrap::{WrapKeyType, WrapOperations, WrapOpSpec, WrapType};
 use crate::ui::helper_io::{write_bytes_to_file, get_path, get_pem_from_file};
 
@@ -92,7 +93,7 @@ impl<T: YubihsmUi + Clone> Ksp<T> {
             self.ui.get_new_object_id(0)?,
             &domains,
             rsa_decrypt,
-            self.ui.get_password("Enter application authentication key password:", true)?,
+            self.get_auth_credential("application authentication key")?,
         )?;
         self.ui.display_success_message(format!("Successfully imported application authentication key with ID  0x{:04x}", appkey_desc.object_id()).as_str());
 
@@ -102,7 +103,7 @@ impl<T: YubihsmUi + Clone> Ksp<T> {
                 session,
                 self.ui.get_new_object_id(0)?,
                 &domains,
-                self.ui.get_password("Enter audit key password:", true)?,
+                self.get_auth_credential("audit key")?,
             )?;
             self.ui.display_success_message(format!("Successfully imported audit key with ID  0x{:04x}", key_desc.object_id()).as_str());
             Some(key_desc)
@@ -121,6 +122,30 @@ impl<T: YubihsmUi + Clone> Ksp<T> {
         }
 
         Ok(())
+    }
+
+    /// Asks for the kind of authentication key, then reads a password or a path to a PEM file
+    /// containing an EC P256 public key accordingly.
+    fn get_auth_credential(&self, key_name: &str) -> Result<AuthCredential, MgmError> {
+        let auth_type = self.ui.select_one_item(
+            &[SelectionItem { value: false, label: "Password".to_string(), description: "Session authenticated using a password-derived key".to_string() },
+              SelectionItem { value: true, label: "EC P256".to_string(), description: "Session authenticated using EC key with curve secp256r1".to_string() }],
+            Some(&false),
+            Some(format!("Select authentication type for the {}:", key_name).as_str()))?;
+
+        if !auth_type {
+            return Ok(AuthCredential::Password(
+                self.ui.get_password(format!("Enter {} password:", key_name).as_str(), true)?));
+        }
+
+        let filepath = self.ui.get_public_ecp256_filepath("Enter path to ECP256 public key PEM file:")?;
+        let pems = get_pem_from_file(&filepath)?;
+        if pems.len() > 1 {
+            self.ui.display_warning("Multiple PEM objects found in file. Only the first one is read");
+        }
+        let (_, _, key) = AsymmetricOperations::parse_asym_pem(pems[0].to_owned())?;
+        self.ui.display_info_message("Detected PEM file with EC P256 public key. Creating asymmetric authentication key...");
+        Ok(AuthCredential::PublicKey(key))
     }
 
     fn export_keys(&self, session: &Session, wrapkey_id: u16, wrapkey_type: WrapKeyType, appkey: ObjectDescriptor, auditkey: Option<ObjectDescriptor>) -> Result<(), MgmError> {
